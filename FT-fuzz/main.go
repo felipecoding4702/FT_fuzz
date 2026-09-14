@@ -203,41 +203,61 @@ func formatDuration(d time.Duration) string {
 	}
 }
 
-func printPlan(minReqs, maxReqs, threads int, rtt, expected time.Duration, recursive bool, depth int, wordlist string, method string, headers map[string]string, body string) {
+// planRow prints one "LABEL   value" line of the scan plan, padding the label
+// so every value starts at the same column.
+func planRow(label, value string) {
+	fmt.Printf("  %s%s%-15s%s %s\n", cBold, cCyan, label, cReset, value)
+}
+
+func printPlan(target string, wordlist string, words int, minReqs, maxReqs, threads int, rtt, expected time.Duration, recursive bool, depth int, method string, headers map[string]string, body string) {
 	/*
-		The static "SCAN PLAN" table shown once before the scan starts:
-		min/max request estimates, thread count and the expected wall-clock
-		time derived from the measured average RTT.
+		The static "SCAN PLAN" block shown once before the scan starts:
+		target, wordlist, request estimates, thread count and the expected
+		wall-clock time derived from the measured average RTT.
 	*/
 	rttStr, expStr := "n/a", "n/a"
 	if rtt > 0 {
 		rttStr = formatDuration(rtt)
 		expStr = "~" + formatDuration(expected)
 	}
-	fmt.Printf("\n%s%s%s SCAN PLAN %s\n", cBold, cGreen, cReset, cReset)
-	fmt.Printf("  %s%s%s\n", cGreen, strings.Repeat("─", 120), cReset)
-	fmt.Printf("  %-20s\t\t\t\t\t\t\t\t\t%s\n", "Scan Wordlist", wordlist)
-	fmt.Printf("  %-20s\t\t\t\t\t\t\t\t\t%s\n", "Highlighted Wordlist", "(not implemented)")
-	fmt.Printf("  %-20s\t\t\t\t\t\t\t\t\t%d\n", "Max requests", maxReqs)
-	fmt.Printf("  %-20s\t\t\t\t\t\t\t\t\t%s\n", "Method", method)
+	reqsStr := fmt.Sprintf("%d", maxReqs)
+	if recursive && maxReqs != minReqs {
+		reqsStr = fmt.Sprintf("%d – %d", minReqs, maxReqs)
+	}
+	modeStr := "Single-level"
+	if recursive {
+		modeStr = fmt.Sprintf("Recursive (max depth: %d)", depth)
+	}
+
+	const rule = "───────────────────────────────────────────────────────────"
+	fmt.Printf("  %sSCAN PLAN%s\n", cBold, cReset)
+	fmt.Printf("  %s\n", rule)
+	planRow("Target", target)
+	planRow("Wordlist", fmt.Sprintf("%s (%d entries)", wordlist, words))
+	planRow("Method", method)
+	planRow("Threads", fmt.Sprintf("%d", threads))
+	planRow("Mode", modeStr)
+	planRow("Requests", reqsStr)
+	planRow("Expected time", fmt.Sprintf("%s  (avg RTT: %s)", expStr, rttStr))
 	if len(headers) > 0 {
-		fmt.Printf("  %-20s\t\t\t\t\t\t\t\t\t", "Headers")
-		for k, v := range headers {
-			fmt.Printf("%s: %s ", k, v)
+		// Sorted so repeated runs print headers in a stable order.
+		keys := make([]string, 0, len(headers))
+		for k := range headers {
+			keys = append(keys, k)
 		}
-		fmt.Println()
+		sort.Strings(keys)
+		for i, k := range keys {
+			label := "Headers"
+			if i > 0 {
+				label = ""
+			}
+			planRow(label, fmt.Sprintf("%s: %s", k, headers[k]))
+		}
 	}
 	if body != "" {
-		fmt.Printf("  %-20s\t\t\t\t\t\t\t\t\t%s\n", "Body", body)
+		planRow("Body", body)
 	}
-	if recursive {
-		fmt.Printf("  %-20s\t\t\t\t\t\t\t\t\t%s (depth: %d)\n", "Mode", "Recursive", depth)
-	} else {
-		fmt.Printf("  %-20s\t\t\t\t\t\t\t\t\t%s\n", "Mode", "Single-level")
-	}
-	fmt.Printf("  %-20s\t\t\t\t\t\t\t\t\t%s   (avg RTT: %s)\n", "Expected time", expStr, rttStr)
-	fmt.Printf("  %s%s%s\n", cGreen, strings.Repeat("─", 120), cReset)
-	fmt.Println()
+	fmt.Printf("  %s\n\n", rule)
 }
 
 func scan(client *http.Client, base string, words []string, p *Progress, threads int, method string, headers map[string]string, body string) {
@@ -368,7 +388,38 @@ const (
 	cYellow = "\033[33m"
 	cRed    = "\033[31m"
 	cGray   = "\033[90m"
+	cCyan   = "\033[36m"
 )
+
+// version is shown in the banner tagline.
+const version = "1.0.0"
+
+// printBanner renders the "FTFUZZ" wordmark (ANSI Shadow figlet font) with a
+// red->yellow vertical gradient, in the spirit of tools like ffuf and nuclei.
+func printBanner() {
+	// One 256-color code per art line: hot red at the top cooling to yellow.
+	gradient := []string{
+		"\033[1;38;5;196m",
+		"\033[1;38;5;202m",
+		"\033[1;38;5;208m",
+		"\033[1;38;5;214m",
+		"\033[1;38;5;220m",
+		"\033[1;38;5;226m",
+	}
+	art := []string{
+		`███████╗████████╗███████╗██╗   ██╗███████╗███████╗`,
+		`██╔════╝╚══██╔══╝██╔════╝██║   ██║╚══███╔╝╚══███╔╝`,
+		`█████╗     ██║   █████╗  ██║   ██║  ███╔╝   ███╔╝`,
+		`██╔══╝     ██║   ██╔══╝  ██║   ██║ ███╔╝   ███╔╝`,
+		`██║        ██║   ██║     ╚██████╔╝███████╗███████╗`,
+		`╚═╝        ╚═╝   ╚═╝      ╚═════╝ ╚══════╝╚══════╝`,
+	}
+	fmt.Println()
+	for i, line := range art {
+		fmt.Printf("%s%s%s\n", gradient[i], line, cReset)
+	}
+	fmt.Printf("\n  %sft-fuzz v%s — directory & endpoint fuzzer%s\n\n", cGray, version, cReset)
+}
 
 func statusLabel(status int) string {
 	/*
@@ -601,6 +652,8 @@ func main() {
 	body := flag.String("b", "", "Request body to send")
 	flag.Parse()
 
+	printBanner()
+
 	if *wordlist == "" || *target == "" {
 		fmt.Println("Usage: ft-fuzz -u <url> -l <wordlist> [-r] [-depth N] [-t N] [-m METHOD] [-h HEADERS] [-b BODY]")
 		fmt.Println("  -u URL      : Target URL (e.g. http://example.com)")
@@ -654,7 +707,7 @@ func main() {
 	expectedReqs := (maxReqs + minReqs) / 2
 	expectedTime := time.Duration(float64(expectedReqs) * float64(rtt) / float64(*threads))
 
-	printPlan(minReqs, maxReqs, *threads, rtt, expectedTime, *recursive, effectiveDepth, *wordlist, *method, parsedHeaders, *body)
+	printPlan(base, *wordlist, len(words), minReqs, maxReqs, *threads, rtt, expectedTime, *recursive, effectiveDepth, *method, parsedHeaders, *body)
 
 	p := &Progress{maxReqs: maxReqs, maxDepth: effectiveDepth}
 	scan(client, base, words, p, *threads, *method, parsedHeaders, *body)
