@@ -16,6 +16,7 @@ import (
 
 type Result struct {
 	url    string
+	path   string // tested path relative to the target base, e.g. "/admin/login"
 	status int
 	size   int
 	points float64
@@ -262,6 +263,7 @@ func scan(client *http.Client, base string, words []string, p *Progress, threads
 
 	type job struct {
 		url   string
+		path  string
 		depth int
 	}
 
@@ -278,7 +280,9 @@ func scan(client *http.Client, base string, words []string, p *Progress, threads
 		u := base + "/" + w
 		if !visited[u] {
 			visited[u] = true
-			queue = append(queue, job{u, 1})
+			// TrimPrefix keeps the path correct even when the base itself
+			// contains a path (e.g. base "http://host:8000/app" -> "/app/admin").
+			queue = append(queue, job{url: u, path: strings.TrimPrefix(u, base), depth: 1})
 		}
 	}
 	mu.Unlock()
@@ -306,13 +310,13 @@ func scan(client *http.Client, base string, words []string, p *Progress, threads
 			p.done.Add(1)
 
 			mu.Lock()
-			p.results = append(p.results, Result{j.url, status, len(respBody), pts})
+			p.results = append(p.results, Result{url: j.url, path: j.path, status: status, size: len(respBody), points: pts})
 			if (status == 200 || status == 403) && j.depth < p.maxDepth {
 				for _, w := range words {
 					child := j.url + "/" + w
 					if !visited[child] {
 						visited[child] = true
-						queue = append(queue, job{child, j.depth + 1})
+						queue = append(queue, job{url: child, path: j.path + "/" + w, depth: j.depth + 1})
 					}
 				}
 			}
@@ -414,7 +418,8 @@ func (p *Progress) renderTables() {
 	/*
 		Renders results as a side-by-side table with fixed columns:
 		Highlighted, 200 OK, 302 Found, 403 Forbidden, 404 Not Found.
-		Each entry shows "url(Points)" format.
+		Each entry shows "path(Points)" format, where path is the tested
+		subdirectory relative to the target base (e.g. "/admin/login").
 		Shows up to 40 rows with overflow indicator per column.
 	*/
 	const maxRows = 40
@@ -498,29 +503,29 @@ func (p *Progress) renderTables() {
 			color := col.color
 
 			// Get entry for this row
-			var url string
+			var path string
 			var points string
 			displayCount := min(len(col.results), maxRows)
 			if row < displayCount {
 				r := col.results[row]
-				url = r.url
+				path = r.path
 				points = fmt.Sprintf("(%.4f)", r.points)
 			} else if row == displayCount && len(col.results) > maxRows {
 				// Show overflow indicator at the end
-				url = ""
+				path = ""
 				points = fmt.Sprintf("(+%d more)", len(col.results)-maxRows)
 			} else {
-				url = ""
+				path = ""
 				points = ""
 			}
 
-			// Print entry with URL in default color and points in column color
+			// Print entry with path in default color and points in column color
 			// Exception: for 404, color the entire entry
-			if url == "" && points == "" {
+			if path == "" && points == "" {
 				fmt.Printf("%-*s", colWidth, "")
 			} else if col.title == "404 Not Found" {
 				// For 404, color the entire entry
-				entry := url + points
+				entry := path + points
 				fmt.Printf("%s%s%s", color, entry, cReset)
 				remaining := colWidth - len(entry)
 				if remaining > 0 {
@@ -528,8 +533,8 @@ func (p *Progress) renderTables() {
 				}
 			} else {
 				// For other columns, color only the points
-				fmt.Printf("%s%s%s%s", url, color, points, cReset)
-				remaining := colWidth - len(url) - len(points)
+				fmt.Printf("%s%s%s%s", path, color, points, cReset)
+				remaining := colWidth - len(path) - len(points)
 				if remaining > 0 {
 					fmt.Printf("%*s", remaining, "")
 				}
