@@ -2,15 +2,6 @@
 
 A fast, concurrent web directory/content discovery tool written in Go. That return the results based on a point system, giving the user a more readable print.
 
-￼
-￼<img width="1440" height="900" alt="Pasted Graphic 1" src="https://github.com/user-attachments/assets/375e068d-6292-4937-a01a-831fdc504f13" />
-<img width="1440" height="900" alt="Pasted Graphic 2" src="https://github.com/user-attachments/assets/f4d77005-005d-4c78-9641-34638d29bef2" />
-
-
-￼
-￼
-
-
 
 The source code lives in the [`FT-fuzz/`](FT-fuzz/) directory.
 
